@@ -1,0 +1,1 @@
+"""SegCraft FastAPI backend package."""

@@ -1,0 +1,2 @@
+import { AlertTriangle, RefreshCw } from 'lucide-react'
+export function BackendStatusBanner({ onReconnect }: { onReconnect: () => void }) { return <div className="backend-banner"><AlertTriangle size={16}/><span>Backend is offline. Start it from the repository root with <code>uvicorn backend.main:app --reload --port 8000</code>.</span><button className="subtle-button" onClick={onReconnect}><RefreshCw size={14}/> Reconnect</button></div> }

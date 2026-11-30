@@ -1,0 +1,2 @@
+import { ScanLine } from 'lucide-react'
+export function SegmentationPlaceholder() { return <main className="placeholder-page"><div className="placeholder-icon"><ScanLine size={26}/></div><span className="eyebrow">NEXT MODULE</span><h1>Segmentation workspace</h1><p>Clustering and region-based segmentation tools are being prepared for the next release.</p><div className="placeholder-pills"><span>K-means</span><span>Region growing</span><span>Mean shift</span><span>Agglomerative</span></div></main> }
