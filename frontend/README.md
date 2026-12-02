@@ -1,6 +1,11 @@
 # SegCraft Frontend
 
-React, Vite, and TypeScript interface for the SegCraft grayscale thresholding API.
+React, Vite, and TypeScript interface for SegCraft thresholding and clustering
+segmentation.
+
+The Segmentation workspace exposes K-Means and Mean Shift controls. Uploaded
+images remain grayscale for thresholding, while their original color is
+available to segmentation.
 
 ## Run locally
 

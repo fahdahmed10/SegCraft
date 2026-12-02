@@ -1,4 +1,4 @@
-# SegCraft Thresholding API Contract
+# SegCraft API Contract
 
 Base URL (local development): `http://localhost:8000`
 CORS is enabled for all origins (`allow_origins=["*"]`).
@@ -29,7 +29,7 @@ Health check:
 
 ## 1. Image Loading & Caching
 
-Uploaded or sample images are converted to 8-bit grayscale (`HxW uint8`) and cached in memory under a UUID `image_id` (LRU capacity: 64 images), so slider updates do not re-upload the image.
+Uploaded or sample images are converted to 8-bit grayscale (`HxW uint8`) and cached in memory under a UUID `image_id` (LRU capacity: 64 images), so slider updates do not re-upload the image. Uploaded images also retain their oriented 8-bit RGB source for the segmentation API; thresholding continues to use grayscale.
 
 ### 1.1 `POST /api/thresholding/upload`
 
@@ -47,7 +47,8 @@ Upload an image file (`multipart/form-data`).
   "width": 640,
   "height": 480,
   "image_base64": "<base64 PNG>",
-  "histogram": [0, 0, 12, "... 256 integer counts total ..."]
+  "histogram": [0, 0, 12, "... 256 integer counts total ..."],
+  "source_base64": "<base64 RGB PNG>"
 }
 ```
 
@@ -71,7 +72,8 @@ Generate the notebook's synthetic 640x480 test image (`make_test_image()`), cach
   "width": 640,
   "height": 480,
   "image_base64": "<base64 PNG>",
-  "histogram": [0, 0, 0, "... 256 integer counts total ..."]
+  "histogram": [0, 0, 0, "... 256 integer counts total ..."],
+  "source_base64": null
 }
 ```
 
@@ -234,6 +236,79 @@ All optional parameters can always be included in a flat JSON object; parameters
 **Errors**
 - `404 Not Found`: `image_id` not in cache.
 - `422 Unprocessable Entity`: validation error on parameters.
+
+---
+
+## 4. Clustering Segmentation
+
+Segmentation uses the same cached `image_id` from `/api/thresholding/upload` or
+`/api/thresholding/sample`. Uploaded RGB pixels are retained separately from the
+grayscale thresholding image. Sample images are grayscale.
+
+### `POST /api/segmentation/run`
+
+Run one clustering algorithm on the cached source image.
+
+#### Request Body (`application/json`)
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `image_id` | `string` | required | Cached image identifier |
+| `algorithm` | `string` | required | `"kmeans"` or `"mean_shift"` |
+| `feature_mode` | `string` | `"auto"` | `"auto"` detects grayscale/color; `"grayscale"` or `"color"` forces feature handling |
+| `gray_feature_type` | `string` | `"intensity_position"` | `"only_intensity"` or `"intensity_position"` |
+| `rgb_feature_type` | `string` | `"RGB"` | `"RGB"` or `"LAB"` |
+| `lambda_pos` | `number` | `0.05` | Grayscale position feature weight (`0..10`); Mean Shift uses `h_s` for spatial weighting |
+| `normalize_intensity` | `boolean` | `true` | Scale grayscale/RGB intensity features as in the notebook |
+| `n_clusters` | `integer` | `3` | K-Means cluster count (`1..64`) |
+| `similarity_metric` | `string` | `"Euclidean"` | K-Means metric: `"Euclidean"`, `"Mahalanobis"`, `"Cosine"`, or `"Manhattan"` |
+| `max_iter` | `integer \| null` | `100` for K-Means, `10` for Mean Shift | Iteration limit (`1..500`); Mean Shift applies it per seed |
+| `tol` | `number \| null` | `0.0001` for K-Means, `0.001` for Mean Shift | Convergence tolerance (`0..10`) |
+| `random_state` | `integer \| null` | `42` | K-Means random initialization seed (`0..2,147,483,647`, or `null` for nondeterministic initialization) |
+| `h_s` | `number` | `8.0` | Mean Shift spatial bandwidth (`(0,128]`) |
+| `h_r` | `number` | `0.2` | Mean Shift feature/range bandwidth (`(0,1000]`); LAB features generally need a larger value |
+| `seed_stride` | `integer` | `20` | Mean Shift seed spacing in pixels (`1..1024`); effective spacing is increased when needed to cap the seed grid at 4,096 |
+| `merge_radius_s` | `number \| null` | `null` | Optional spatial mode-merge radius; defaults to `0.5 * h_s` |
+| `merge_radius_r` | `number \| null` | `null` | Optional feature mode-merge radius; defaults to `0.5 * h_r` |
+
+#### Response Body (`200 OK`)
+
+```json
+{
+  "image_id": "550e8400-e29b-41d4-a716-446655440000",
+  "algorithm": "kmeans",
+  "width": 640,
+  "height": 480,
+  "label_map_base64": "<turbo-colormapped PNG of integer labels with outlined boundaries>",
+  "reconstructed_base64": "<base64 PNG of cluster centers or modes>",
+  "cluster_count": 3,
+  "ms": 24.7,
+  "meta": {
+    "cluster_count": 3,
+    "n_iter": 8,
+    "n_clusters_requested": 3,
+    "algorithm": "kmeans",
+    "feature_mode": "auto"
+  }
+}
+```
+
+`cluster_count` is the number of labels actually present (K-Means clusters or
+Mean Shift modes). `meta` includes algorithm and feature settings; Mean Shift
+also reports its seed count, requested/effective stride, bandwidths, and
+merge radii. K-Means reports its metric, iteration count, tolerance, seed, and
+centroids. Image fields are raw
+base64-encoded PNG strings. This endpoint runs a single algorithm per request;
+there is no separate cross-algorithm comparison endpoint.
+
+Mean Shift mode IDs are compacted after pixel assignment and ordered by
+appearance features, then spatial position. Label maps outline region
+boundaries; reconstructed images remain the unmodified cluster/mode values.
+
+**Errors**
+- `404 Not Found`: `image_id` not in cache.
+- `413 Payload Too Large`: Mean Shift image exceeds 2,000,000 pixels.
+- `422 Unprocessable Entity`: invalid parameters, unsupported features, or Mean Shift settings that exceed the 3,600,000,000 estimated-work budget (reduce `h_s`/`max_iter` or increase `seed_stride`).
 
 ---
 

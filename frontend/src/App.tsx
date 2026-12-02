@@ -6,7 +6,7 @@ import { BackendStatusBanner } from './components/layout/BackendStatusBanner'
 import { Header } from './components/layout/Header'
 import { HistoryDrawer } from './components/layout/HistoryDrawer'
 import { ImageUploaderModal } from './components/layout/ImageUploaderModal'
-import { SegmentationPlaceholder } from './components/layout/SegmentationPlaceholder'
+import { SegmentationLab } from './components/segmentation/SegmentationLab'
 import { MasterComparison } from './components/comparison/MasterComparison'
 import { ThresholdingLab } from './components/thresholding/ThresholdingLab'
 import { ApiError, api, imageSrc } from './services/api'
@@ -417,7 +417,7 @@ export default function App() {
     <div style={{ display: view === 'comparison' ? 'block' : 'none' }}>
       <MasterComparison image={image} result={compareResult} running={comparisonRunning} onRun={runComparison} onCancel={() => comparisonControllerRef.current?.abort()} comparisonParams={comparisonParams} onComparisonParamsChange={setComparisonParams} canSaveSnapshot={canSaveComparison} onSaveSnapshot={() => saveCurrentSnapshot('comparison')}/>
     </div>
-    {view === 'segmentation' && <SegmentationPlaceholder/>}
+    {view === 'segmentation' && <SegmentationLab image={image}/>}
     <ImageUploaderModal open={uploadOpen} onClose={() => setUploadOpen(false)} onUpload={uploadImage}/>
     <HistoryDrawer open={historyOpen} entries={history.entries} activeId={view === 'comparison' ? activeComparisonId : activeThresholdId} onClose={() => setHistoryOpen(false)} onRestore={restoreEntry} onTogglePin={togglePin} onDelete={removeEntry} onClearUnpinned={clearUnpinned}/>
     <div className="toast-stack" aria-live="polite">{toasts.map(toast => <div key={toast.id} className={`toast ${toast.type}`} role="status">{toast.type === 'success' ? <CheckCircle2 size={15}/> : toast.type === 'error' ? <TriangleAlert size={15}/> : <Info size={15}/>}<span>{toast.message}</span><button aria-label="Dismiss notification" onClick={() => setToasts(current => current.filter(item => item.id !== toast.id))}><X size={13}/></button></div>)}</div>

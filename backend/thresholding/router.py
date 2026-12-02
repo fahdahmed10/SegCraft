@@ -29,15 +29,17 @@ from .dispatcher import threshold_image
 router = APIRouter(prefix="/api/thresholding", tags=["thresholding"])
 
 _MAX_CACHED_IMAGES = 64
-_IMAGE_CACHE: OrderedDict[str, Tuple[np.ndarray, str]] = OrderedDict()
+_IMAGE_CACHE: OrderedDict[str, Tuple[np.ndarray, str, np.ndarray]] = OrderedDict()
 _CACHE_LOCK = threading.Lock()
 
 
-def _store_image(img: np.ndarray, filename: str) -> str:
-    """Cache a grayscale uint8 image in memory and return its UUID."""
+def _store_image(
+    img: np.ndarray, filename: str, source_img: Optional[np.ndarray] = None
+) -> str:
+    """Cache the grayscale thresholding image and its original-color segmentation source."""
     image_id = str(uuid.uuid4())
     with _CACHE_LOCK:
-        _IMAGE_CACHE[image_id] = (img, filename)
+        _IMAGE_CACHE[image_id] = (img, filename, img if source_img is None else source_img)
         _IMAGE_CACHE.move_to_end(image_id)
         while len(_IMAGE_CACHE) > _MAX_CACHED_IMAGES:
             _IMAGE_CACHE.popitem(last=False)
@@ -54,12 +56,30 @@ def _get_image(image_id: str) -> Tuple[np.ndarray, str]:
                 detail=f"Image {image_id!r} not found in cache. Upload an image or fetch /api/thresholding/sample first.",
             )
         _IMAGE_CACHE.move_to_end(image_id)
-        return entry
+        return entry[0], entry[1]
 
 
-def _image_payload(image_id: str, filename: str, img: np.ndarray) -> Dict[str, Any]:
+def get_cached_source_image(image_id: str) -> np.ndarray:
+    """Retrieve original oriented pixels for segmentation or raise HTTP 404."""
+    with _CACHE_LOCK:
+        entry = _IMAGE_CACHE.get(image_id)
+        if entry is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Image {image_id!r} not found in cache. Upload an image or fetch /api/thresholding/sample first.",
+            )
+        _IMAGE_CACHE.move_to_end(image_id)
+        return entry[2]
+
+
+def _image_payload(
+    image_id: str,
+    filename: str,
+    img: np.ndarray,
+    source_img: Optional[np.ndarray] = None,
+) -> Dict[str, Any]:
     h, w = img.shape
-    return {
+    payload: Dict[str, Any] = {
         "image_id": image_id,
         "filename": filename,
         "width": int(w),
@@ -67,6 +87,9 @@ def _image_payload(image_id: str, filename: str, img: np.ndarray) -> Dict[str, A
         "image_base64": encode_png_base64(img),
         "histogram": compute_histogram(img),
     }
+    if source_img is not None:
+        payload["source_base64"] = encode_png_base64(source_img)
+    return payload
 
 
 class ImageResponse(BaseModel):
@@ -76,6 +99,7 @@ class ImageResponse(BaseModel):
     height: int
     image_base64: str
     histogram: List[int]
+    source_base64: Optional[str] = None
 
 
 class ThresholdRunRequest(BaseModel):
@@ -310,13 +334,13 @@ async def upload_image(file: UploadFile = File(...)) -> Dict[str, Any]:
     if not data:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
     try:
-        img = decode_image_bytes(data)
+        img, source_img = decode_image_bytes(data, include_color=True)
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=f"Invalid image file: {exc}") from exc
 
     filename = file.filename or "uploaded_image.png"
-    image_id = _store_image(img, filename)
-    return _image_payload(image_id, filename, img)
+    image_id = _store_image(img, filename, source_img)
+    return _image_payload(image_id, filename, img, source_img)
 
 
 @router.get("/sample", response_model=ImageResponse)

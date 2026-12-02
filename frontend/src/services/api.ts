@@ -1,4 +1,4 @@
-import type { CompareParams, CompareResponse, ImageAsset, ThresholdParams, ThresholdRunResponse } from '../types/api'
+import type { CompareParams, CompareResponse, ImageAsset, SegmentationParams, SegmentationResponse, ThresholdParams, ThresholdRunResponse } from '../types/api'
 
 const configuredBase = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '')
 const apiUrl = (path: string) => configuredBase ? `${configuredBase}${path}` : path
@@ -19,5 +19,6 @@ export const api = {
   upload: (file: File, signal?: AbortSignal) => { const body = new FormData(); body.append('file', file); return request<ImageAsset>('/api/thresholding/upload', { method: 'POST', body, signal }) },
   run: (params: ThresholdParams, signal?: AbortSignal) => request<ThresholdRunResponse>('/api/thresholding/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(params), signal }),
   compare: (params: CompareParams, signal?: AbortSignal) => request<CompareResponse>('/api/thresholding/compare', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(params), signal }),
+  segment: (params: SegmentationParams, signal?: AbortSignal) => request<SegmentationResponse>('/api/segmentation/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(params), signal }),
 }
 export const imageSrc = (base64: string) => `data:image/png;base64,${base64}`

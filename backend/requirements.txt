@@ -7,3 +7,4 @@ opencv-python-headless
 scikit-image
 matplotlib
 pandas
+scipy
