@@ -10,7 +10,7 @@ import matplotlib
 import numpy as np
 from PIL import Image, ImageOps
 
-from .thresholding_core import to_gray_uint8
+from .common import to_gray_uint8
 
 SUPPORTED_COLORMAPS = ("gray", "viridis", "nipy_spectral", "turbo", "magma", "Reds")
 

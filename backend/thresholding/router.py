@@ -1,4 +1,4 @@
-"""FastAPI routes wrapping thresholding_core and comparison."""
+"""FastAPI routes wrapping thresholding algorithms and comparison."""
 from __future__ import annotations
 
 import inspect
@@ -23,11 +23,8 @@ from .image_utils import (
     sanitize_meta,
     to_json_safe,
 )
-from .thresholding_core import (
-    adaptive_threshold_global,
-    adaptive_threshold_local,
-    threshold_image,
-)
+from .adaptive import adaptive_threshold_global, adaptive_threshold_local
+from .dispatcher import threshold_image
 
 router = APIRouter(prefix="/api/thresholding", tags=["thresholding"])
 

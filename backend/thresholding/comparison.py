@@ -9,18 +9,11 @@ import numpy as np
 import pandas as pd
 from skimage import filters as skf
 
-from .thresholding_core import (
-    _interp_to_image,
-    _tile_layout,
-    adaptive_threshold_global,
-    adaptive_threshold_local,
-    optimal_threshold,
-    optimal_threshold_local,
-    otsu_threshold,
-    otsu_threshold_local,
-    spectral_threshold,
-    spectral_threshold_local,
-)
+from .adaptive import adaptive_threshold_global, adaptive_threshold_local
+from .common import _interp_to_image, _tile_layout
+from .optimal import optimal_threshold, optimal_threshold_local
+from .otsu import otsu_threshold, otsu_threshold_local
+from .spectral import spectral_threshold, spectral_threshold_local
 
 
 def time_call(fn, *args, repeats: int = 1, **kwargs):
