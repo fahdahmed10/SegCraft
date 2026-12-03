@@ -5,10 +5,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .thresholding.router import router as thresholding_router
+from .segmentation.router import router as segmentation_router
 
 app = FastAPI(
     title="SegCraft API",
-    description="Classical image segmentation backend for global and local thresholding.",
+    description="Classical image thresholding and clustering segmentation backend.",
     version="1.0.0",
 )
 
@@ -20,6 +21,7 @@ app.add_middleware(
 )
 
 app.include_router(thresholding_router)
+app.include_router(segmentation_router)
 
 
 @app.get("/health", tags=["health"])

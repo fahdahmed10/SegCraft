@@ -4,7 +4,7 @@ from __future__ import annotations
 import base64
 import io
 import math
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple, overload
 
 import matplotlib
 import numpy as np
@@ -30,12 +30,30 @@ def make_test_image(h: int = 480, w: int = 640, seed: int = 7) -> np.ndarray:
     return np.clip(img, 0, 255).astype(np.uint8)
 
 
-def decode_image_bytes(data: bytes) -> np.ndarray:
-    """Decode uploaded image bytes into an HxW uint8 grayscale array."""
+@overload
+def decode_image_bytes(
+    data: bytes, *, include_color: Literal[False] = False
+) -> np.ndarray: ...
+
+
+@overload
+def decode_image_bytes(
+    data: bytes, *, include_color: Literal[True]
+) -> Tuple[np.ndarray, np.ndarray]: ...
+
+
+def decode_image_bytes(
+    data: bytes, *, include_color: bool = False
+) -> np.ndarray | Tuple[np.ndarray, np.ndarray]:
+    """Decode uploaded bytes to grayscale, optionally returning the oriented RGB source too."""
     with Image.open(io.BytesIO(data)) as im:
         im = ImageOps.exif_transpose(im)
         gray = im.convert("L")
-        return to_gray_uint8(np.asarray(gray))
+        gray_array = to_gray_uint8(np.asarray(gray))
+        if not include_color:
+            return gray_array
+        rgb_array = np.asarray(im.convert("RGB"), dtype=np.uint8)
+        return gray_array, rgb_array
 
 
 def encode_png_base64(arr: np.ndarray) -> str:
@@ -87,9 +105,27 @@ def render_colormap_base64(
     cmap: str = "gray",
     vmin: Optional[float] = None,
     vmax: Optional[float] = None,
+    boundary_overlay: bool = False,
 ) -> str:
     """Render a 2-D array through `apply_colormap` and encode it as a base64 PNG string."""
-    return encode_png_base64(apply_colormap(arr, cmap=cmap, vmin=vmin, vmax=vmax))
+    rendered = apply_colormap(arr, cmap=cmap, vmin=vmin, vmax=vmax)
+    if boundary_overlay:
+        labels = np.asarray(arr)
+        if labels.ndim != 2 or rendered.ndim != 3:
+            raise ValueError("Boundary overlays require a 2-D label map and an RGB colormap.")
+        boundary = np.zeros(labels.shape, dtype=bool)
+        vertical_edges = labels[1:, :] != labels[:-1, :]
+        horizontal_edges = labels[:, 1:] != labels[:, :-1]
+        boundary[1:, :] |= vertical_edges
+        boundary[:, 1:] |= horizontal_edges
+        luminance = (
+            0.2126 * rendered[..., 0]
+            + 0.7152 * rendered[..., 1]
+            + 0.0722 * rendered[..., 2]
+        )
+        edge_value = np.where(luminance >= 128, 0, 255).astype(np.uint8)
+        rendered[boundary] = edge_value[boundary, np.newaxis]
+    return encode_png_base64(rendered)
 
 
 def compute_histogram(img: np.ndarray) -> List[int]:

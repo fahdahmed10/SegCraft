@@ -1,2 +1,2 @@
 # SegCraft
-Classical image segmentation pipeline implementing global/local thresholding (Otsu, optimal, multi-mode spectral) and unsupervised clustering (K-means, region growing, agglomerative, mean shift).
+SegCraft is a classical image-processing studio with FastAPI and React interfaces for global/local thresholding and unsupervised K-Means and Mean Shift segmentation.
