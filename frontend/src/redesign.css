@@ -161,14 +161,17 @@ button:disabled {
   display: grid;
   place-items: center;
   flex: 0 0 auto;
+  overflow: hidden;
   border-radius: 12px;
-  color: var(--flame);
-  background-color: var(--ink);
-  background-image:
-    linear-gradient(to right, rgba(252, 247, 244, .12) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(252, 247, 244, .12) 1px, transparent 1px);
-  background-size: 8px 8px;
-  box-shadow: inset 0 0 0 1px rgba(252, 247, 244, .14), 0 8px 18px rgba(55, 6, 23, .18);
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--border), 0 8px 18px rgba(55, 6, 23, .18);
+}
+
+.brand-mark img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .brand-name {
