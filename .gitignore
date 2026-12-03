@@ -3,3 +3,4 @@ frontend/dist/
 frontend/*.tsbuildinfo
 __pycache__/
 *.py[cod]
+/venv
