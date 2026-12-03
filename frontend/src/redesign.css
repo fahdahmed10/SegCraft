@@ -1341,16 +1341,33 @@ button:disabled {
 .heat-scale-wrap {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 8px;
+  gap: 14px;
+  margin-top: 12px;
   color: var(--subtle);
   font-family: var(--font-mono);
-  font-size: 8.5px;
+  font-size: 9px;
 }
 
 .heat-scale {
-  height: 5px;
+  display: grid;
+  grid-template-columns: auto minmax(60px, 1fr) auto;
+  align-items: center;
+  gap: 10px;
   flex: 1;
+  height: auto;
+  min-height: 16px;
+  color: var(--subtle);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  line-height: 1.4;
+}
+
+.heat-scale span {
+  white-space: nowrap;
+}
+
+.heat-scale i {
+  height: 7px;
   border-radius: 99px;
   background: linear-gradient(90deg, #03071e, #6a040f, #9d0208, #dc2f02, #f5c7b8);
 }
