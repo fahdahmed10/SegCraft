@@ -6,6 +6,7 @@ import { BackendStatusBanner } from './components/layout/BackendStatusBanner'
 import { Header } from './components/layout/Header'
 import { HistoryDrawer } from './components/layout/HistoryDrawer'
 import { ImageUploaderModal } from './components/layout/ImageUploaderModal'
+import { SplashScreen } from './components/layout/SplashScreen'
 import { SegmentationLab } from './components/segmentation/SegmentationLab'
 import { MasterComparison } from './components/comparison/MasterComparison'
 import { ThresholdingLab } from './components/thresholding/ThresholdingLab'
@@ -92,6 +93,7 @@ export default function App() {
   const [dark, setDark] = useState(false)
   const [uploadOpen, setUploadOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [showSplash, setShowSplash] = useState(true)
   const [restoreToken, setRestoreToken] = useState(0)
   const [activeThresholdId, setActiveThresholdId] = useState<string | null>(null)
   const [activeComparisonId, setActiveComparisonId] = useState<string | null>(null)
@@ -430,6 +432,7 @@ export default function App() {
   }
 
   return <div className="app-shell" onDragStart={event => { if (event.target instanceof HTMLImageElement) event.preventDefault() }} onDragEnter={event => { if (event.dataTransfer.types.includes('Files')) setDragging(true) }} onDragOver={event => event.preventDefault()} onDragLeave={event => { if (event.currentTarget === event.target) setDragging(false) }} onDrop={event => void onDrop(event)}>
+    {showSplash && <SplashScreen onDone={() => setShowSplash(false)}/>}
     <Header view={view} setView={setView} image={image} connected={connected} dark={dark} setDark={setDark} onUpload={() => setUploadOpen(true)} onSample={() => void loadSample()} onOpenHistory={() => setHistoryOpen(true)} historyCount={history.entries.length} historyOpen={historyOpen}/>
     {!connected && <BackendStatusBanner onReconnect={() => void loadSample()}/>}
     <div style={{ display: view === 'lab' ? 'block' : 'none' }}>
