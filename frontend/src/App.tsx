@@ -18,6 +18,11 @@ type View = 'lab' | 'comparison' | 'segmentation'
 type Toast = { id: number; message: string; type: 'success' | 'error' | 'info' }
 type ImageOrigin = { isSample: boolean; sourceFile: File | null }
 
+function viewFromHash(): View {
+  const hash = window.location.hash.replace(/^#/, '')
+  return hash === 'comparison' || hash === 'segmentation' ? hash : 'lab'
+}
+
 function cloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
@@ -70,7 +75,7 @@ function latestForImage<T extends HistoryEntry['kind']>(entries: HistoryEntry[],
 }
 
 export default function App() {
-  const [view, setView] = useState<View>('lab')
+  const [view, setView] = useState<View>(viewFromHash)
   const [image, setImage] = useState<ImageAsset | null>(null)
   const imageRef = useRef<ImageAsset | null>(null)
   const imageOriginRef = useRef(new Map<string, ImageOrigin>())
@@ -84,7 +89,7 @@ export default function App() {
   const [thresholdRunning, setThresholdRunning] = useState(false)
   const [comparisonRunning, setComparisonRunning] = useState(false)
   const [connected, setConnected] = useState(false)
-  const [dark, setDark] = useState(true)
+  const [dark, setDark] = useState(false)
   const [uploadOpen, setUploadOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [restoreToken, setRestoreToken] = useState(0)
@@ -186,6 +191,21 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
   }, [dark])
+
+  useEffect(() => {
+    const nextHash = `#${view}`
+    if (window.location.hash !== nextHash) window.history.replaceState(null, '', nextHash)
+  }, [view])
+
+  useEffect(() => {
+    setHistoryOpen(false)
+  }, [view])
+
+  useEffect(() => {
+    const onHashChange = () => setView(viewFromHash())
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
 
   useEffect(() => {
     const retainedImageIds = new Set(history.entries.map(entry => entry.image.imageId))
