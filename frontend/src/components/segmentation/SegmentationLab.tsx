@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertCircle, Play, ScanLine } from 'lucide-react'
+import { AlertCircle, Play, Plus, ScanLine, Trash2 } from 'lucide-react'
 import type { ImageAsset, SegmentationParams, SegmentationResponse } from '../../types/api'
 import { api, imageSrc } from '../../services/api'
 
@@ -23,7 +23,46 @@ const initialParams: SegmentationParams = {
   merge_radius_r: null,
 }
 
+type OutputSlot = {
+  id: number
+  params: SegmentationParams
+  result: SegmentationResponse | null
+  runParams: SegmentationParams | null
+  dirty: boolean
+}
+
 type SelectOption = { value: string; label: string }
+
+const algorithms: Array<{ value: SegmentationParams['algorithm']; label: string }> = [
+  { value: 'kmeans', label: 'K-Means' },
+  { value: 'mean_shift', label: 'Mean Shift' },
+]
+
+function createSlot(id: number, params: SegmentationParams): OutputSlot {
+  return { id, params: { ...params }, result: null, runParams: null, dirty: false }
+}
+
+function formatRunSettings(slot: OutputSlot): string {
+  if (!slot.result || !slot.runParams) return ''
+
+  const { result, runParams } = slot
+  const featureType = result.meta.grayscale === true
+    ? `grayscale ${runParams.gray_feature_type}`
+    : `color ${runParams.rgb_feature_type}`
+  const featureSummary = `${featureType} · ${runParams.normalize_intensity ? 'normalized' : 'raw'}`
+  const time = `${result.ms.toFixed(2)} ms`
+
+  if (runParams.algorithm === 'kmeans') {
+    return `K-Means · K=${runParams.n_clusters} · ${runParams.similarity_metric} · max ${runParams.max_iter} iters · tol=${runParams.tol} · ${featureSummary} · ${time}`
+  }
+
+  const effectiveStride = typeof result.meta.effective_seed_stride === 'number'
+    ? result.meta.effective_seed_stride
+    : runParams.seed_stride
+  const mergeSpatial = runParams.merge_radius_s ?? runParams.h_s / 2
+  const mergeRange = runParams.merge_radius_r ?? runParams.h_r / 2
+  return `Mean Shift · h_s=${runParams.h_s} · h_r=${runParams.h_r} · stride=${effectiveStride} · merge=${mergeSpatial}/${mergeRange} · max ${runParams.max_iter} iters · tol=${runParams.tol} · ${featureSummary} · ${time}`
+}
 
 function SelectField({ label, value, options, onChange, disabled = false }: {
   label: string
@@ -60,26 +99,49 @@ function ToggleField({ label, checked, onChange, disabled = false }: {
 }
 
 export function SegmentationLab({ image }: { image: ImageAsset | null }) {
-  const [params, setParams] = useState(initialParams)
-  const [result, setResult] = useState<SegmentationResponse | null>(null)
+  const [slots, setSlots] = useState<OutputSlot[]>(() => [createSlot(1, initialParams)])
+  const [selectedSlotId, setSelectedSlotId] = useState(1)
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
-  const [customMerging, setCustomMerging] = useState(false)
   const controllerRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     controllerRef.current?.abort()
-    setResult(null)
+    setSlots([createSlot(1, { ...initialParams, image_id: image?.image_id ?? '' })])
+    setSelectedSlotId(1)
     setError('')
     setRunning(false)
-    setParams(current => ({ ...current, image_id: image?.image_id ?? '' }))
   }, [image?.image_id])
 
   useEffect(() => () => controllerRef.current?.abort(), [])
 
+  const selectedSlot = slots.find(slot => slot.id === selectedSlotId)
+    ?? createSlot(selectedSlotId, initialParams)
+  const params = selectedSlot.params
+  const customMerging = params.merge_radius_s !== null || params.merge_radius_r !== null
+
+  const updateSelectedParams = (update: (current: SegmentationParams) => SegmentationParams) => {
+    setSlots(current => current.map(slot => slot.id === selectedSlotId
+      ? { ...slot, params: update(slot.params), dirty: true }
+      : slot))
+  }
+
   const update = <K extends keyof SegmentationParams,>(key: K, value: SegmentationParams[K]) => {
-    setResult(null)
-    setParams(current => ({ ...current, [key]: value }))
+    updateSelectedParams(current => ({ ...current, [key]: value }))
+  }
+
+  const addSlot = () => {
+    const id = Math.max(...slots.map(slot => slot.id), 0) + 1
+    setSlots(current => [...current, createSlot(id, selectedSlot.params)])
+    setSelectedSlotId(id)
+    setError('')
+  }
+
+  const clearSelectedSlot = () => {
+    setSlots(current => current.map(slot => slot.id === selectedSlotId
+      ? { ...slot, result: null, runParams: null, dirty: false }
+      : slot))
+    setError('')
   }
 
   const run = async () => {
@@ -87,12 +149,17 @@ export function SegmentationLab({ image }: { image: ImageAsset | null }) {
     controllerRef.current?.abort()
     const controller = new AbortController()
     controllerRef.current = controller
-    const request = { ...params, image_id: image.image_id }
+    const targetSlotId = selectedSlot.id
+    const request = { ...selectedSlot.params, image_id: image.image_id }
     setRunning(true)
     setError('')
     try {
       const nextResult = await api.segment(request, controller.signal)
-      if (!controller.signal.aborted) setResult(nextResult)
+      if (!controller.signal.aborted) {
+        setSlots(current => current.map(slot => slot.id === targetSlotId
+          ? { ...slot, result: nextResult, runParams: request, dirty: false }
+          : slot))
+      }
     } catch (reason) {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Segmentation failed.')
     } finally {
@@ -107,23 +174,47 @@ export function SegmentationLab({ image }: { image: ImageAsset | null }) {
   const isKmeans = params.algorithm === 'kmeans'
   const featureIsGray = params.feature_mode === 'grayscale'
   const source = image?.source_base64 ?? image?.image_base64
-  const resultIsKmeans = result?.algorithm === 'kmeans'
-  const summary = result
-    ? resultIsKmeans
-      ? `${result.cluster_count} clusters · ${typeof result.meta.n_iter === 'number' ? `${result.meta.n_iter} iterations · ` : ''}${result.ms.toFixed(2)} ms`
-      : `${result.cluster_count} modes · ${typeof result.meta.effective_seed_stride === 'number' ? `seed stride ${result.meta.effective_seed_stride} · ` : ''}${result.ms.toFixed(2)} ms`
-    : null
+  const visibleSlots = slots.filter(slot => slot.result !== null || slot.id === selectedSlotId)
 
   return <main className="segmentation-page">
-    <div className="segmentation-heading"><div><span className="eyebrow">UNSUPERVISED SEGMENTATION</span><h1>{image?.filename ?? 'Segmentation workspace'}</h1><p>{image ? `${image.width} × ${image.height} px · ${params.feature_mode === 'auto' ? 'grayscale/color detected automatically' : `${params.feature_mode} features`}` : 'Upload an image or load the sample to begin.'}</p></div><button className="primary-button" disabled={!image || running} onClick={() => void run()}>{running ? <><i className="spinner"/> Segmenting…</> : <><Play size={14}/> Run segmentation</>}</button></div>
+    <div className="segmentation-heading">
+      <div>
+        <span className="eyebrow">UNSUPERVISED SEGMENTATION</span>
+        <h1>{image?.filename ?? 'Segmentation workspace'}</h1>
+        <p>{image ? `${image.width} × ${image.height} px · ${params.feature_mode === 'auto' ? 'grayscale/color detected automatically' : `${params.feature_mode} features`}` : 'Upload an image or load the sample to begin.'}</p>
+      </div>
+      <button className="primary-button" disabled={!image || running} onClick={() => void run()}>
+        {running ? <><i className="spinner"/> Segmenting…</> : <><Play size={14}/> Run segmentation to Slot {selectedSlot.id}</>}
+      </button>
+    </div>
     <div className="segmentation-layout">
       <aside className="segmentation-controls">
         <section className="seg-control-section">
+          <h2>Output target</h2>
+          <SelectField
+            label="Target Output Slot"
+            value={String(selectedSlotId)}
+            disabled={disabled}
+            options={slots.map(slot => ({
+              value: String(slot.id),
+              label: `Slot ${slot.id}${slot.result ? ` · ${slot.result.algorithm === 'kmeans' ? 'K-Means' : 'Mean Shift'}` : ''}`,
+            }))}
+            onChange={value => {
+              setSelectedSlotId(Number(value))
+              setError('')
+            }}
+          />
+          <div className="segmentation-slot-actions">
+            <button className="subtle-button" disabled={disabled} onClick={addSlot}><Plus size={13}/> Add slot</button>
+            <button className="subtle-button" disabled={disabled || !selectedSlot.result} onClick={clearSelectedSlot}><Trash2 size={13}/> Clear result</button>
+          </div>
+          <p className="seg-control-hint">Each slot keeps its own parameters and result. A run replaces only the selected slot.</p>
+        </section>
+        <section className="seg-control-section">
           <h2>Algorithm</h2>
-          <SelectField label="Method" value={params.algorithm} disabled={disabled} options={[{ value: 'kmeans', label: 'K-Means' }, { value: 'mean_shift', label: 'Mean Shift' }]} onChange={value => {
+          <SelectField label="Method" value={params.algorithm} disabled={disabled} options={algorithms} onChange={value => {
             const algorithm = value as SegmentationParams['algorithm']
-            setResult(null)
-            setParams(current => ({
+            updateSelectedParams(current => ({
               ...current,
               algorithm,
               max_iter: algorithm === 'kmeans' ? 100 : 10,
@@ -138,8 +229,7 @@ export function SegmentationLab({ image }: { image: ImageAsset | null }) {
           <NumberField label="λ position weight" value={params.lambda_pos} min={0} max={10} step={0.01} disabled={disabled || params.feature_mode === 'color' || params.gray_feature_type === 'only_intensity'} onChange={value => update('lambda_pos', value)}/>
           <SelectField label="Color space" value={params.rgb_feature_type} disabled={disabled || featureIsGray} options={[{ value: 'RGB', label: 'RGB' }, { value: 'LAB', label: 'CIE LAB' }]} onChange={value => {
             const feature = value as SegmentationParams['rgb_feature_type']
-            setResult(null)
-            setParams(current => ({
+            updateSelectedParams(current => ({
               ...current,
               rgb_feature_type: feature,
               h_r: feature === 'LAB' && current.rgb_feature_type !== 'LAB' ? 15 : feature === 'RGB' && current.rgb_feature_type !== 'RGB' ? 0.2 : current.h_r,
@@ -158,15 +248,11 @@ export function SegmentationLab({ image }: { image: ImageAsset | null }) {
             <NumberField label="Spatial bandwidth (h_s px)" value={params.h_s} min={0.01} max={128} step={0.5} disabled={disabled} onChange={value => update('h_s', value)}/>
             <NumberField label="Range bandwidth (h_r)" value={params.h_r} min={0.001} max={1000} step={0.01} disabled={disabled} onChange={value => update('h_r', value)}/>
             <NumberField label="Seed stride (px)" value={params.seed_stride} min={1} max={1024} disabled={disabled} onChange={value => update('seed_stride', Math.round(value))}/>
-            <ToggleField label="Set custom mode merge radii" checked={customMerging} disabled={disabled} onChange={value => {
-              setCustomMerging(value)
-              setResult(null)
-              setParams(current => ({
-                ...current,
-                merge_radius_s: value ? current.h_s / 2 : null,
-                merge_radius_r: value ? current.h_r / 2 : null,
-              }))
-            }}/>
+            <ToggleField label="Set custom mode merge radii" checked={customMerging} disabled={disabled} onChange={value => updateSelectedParams(current => ({
+              ...current,
+              merge_radius_s: value ? current.h_s / 2 : null,
+              merge_radius_r: value ? current.h_r / 2 : null,
+            }))}/>
             {customMerging && <>
               <NumberField label="Spatial merge radius" value={params.merge_radius_s ?? params.h_s / 2} min={0} max={512} step={0.5} disabled={disabled} onChange={value => update('merge_radius_s', value)}/>
               <NumberField label="Range merge radius" value={params.merge_radius_r ?? params.h_r / 2} min={0} max={1000} step={0.01} disabled={disabled} onChange={value => update('merge_radius_r', value)}/>
@@ -179,9 +265,37 @@ export function SegmentationLab({ image }: { image: ImageAsset | null }) {
       <section className="segmentation-results">
         {error && <div className="segmentation-error" role="alert"><AlertCircle size={16}/><span>{error}</span></div>}
         {!image ? <div className="segmentation-empty"><ScanLine size={24}/><b>No image selected</b><span>Use Upload or Sample in the top bar to select an image.</span></div> : <div className="segmentation-image-grid">
-          <article className="segmentation-image-card"><div><b>Original image</b><small>{image.width} × {image.height} px</small></div><img src={imageSrc(source ?? '')} alt="Original image"/></article>
-          <article className={`segmentation-image-card ${running ? 'segmentation-result-pending' : ''}`}><div><b>Label map</b><small>{result ? `${result.cluster_count} ${resultIsKmeans ? 'clusters' : 'modes'} · boundaries outlined` : 'Run segmentation to generate'}</small></div>{result ? <img src={imageSrc(result.label_map_base64)} alt="Colored segmentation label map with outlined boundaries"/> : <div className="segmentation-result-empty">{running ? <><i className="spinner large"/> Calculating labels…</> : 'Label map appears here'}</div>}</article>
-          <article className={`segmentation-image-card ${running ? 'segmentation-result-pending' : ''}`}><div><b>{resultIsKmeans ? 'Reconstructed cluster image' : 'Reconstructed mode image'}</b><small>{summary ?? 'Run segmentation to generate'}</small></div>{result ? <img src={imageSrc(result.reconstructed_base64)} alt="Reconstructed segmentation image"/> : <div className="segmentation-result-empty">{running ? <><i className="spinner large"/> Reconstructing image…</> : 'Reconstructed image appears here'}</div>}</article>
+          <article className="segmentation-image-card">
+            <div><b>Original image</b><small>{image.width} × {image.height} px</small></div>
+            <img src={imageSrc(source ?? '')} alt="Original image"/>
+          </article>
+          {visibleSlots.map(slot => {
+            const isTarget = slot.id === selectedSlotId
+            const slotIsRunning = running && isTarget
+            const resultIsKmeans = (slot.result?.algorithm ?? slot.params.algorithm) === 'kmeans'
+            const outputs = [
+              { key: 'labels', title: 'Label map', value: slot.result?.label_map_base64, alt: 'Colored segmentation label map with outlined boundaries', detail: slot.result ? `${slot.result.cluster_count} ${resultIsKmeans ? 'clusters' : 'modes'} · boundaries outlined` : 'Labels appear here' },
+              { key: 'reconstruction', title: resultIsKmeans ? 'Reconstructed cluster image' : 'Reconstructed mode image', value: slot.result?.reconstructed_base64, alt: 'Reconstructed segmentation image', detail: slot.result ? `${slot.result.ms.toFixed(2)} ms` : 'Reconstructed image appears here' },
+            ]
+            return <section className={`segmentation-output-slot ${isTarget ? 'segmentation-output-slot-target' : ''}`} key={slot.id}>
+              <div className="segmentation-output-heading">
+                <div>
+                  <b>Output {slot.id}{isTarget ? ' · Target' : ''}</b>
+                  <small>{slot.result ? formatRunSettings(slot) : `Empty · next run will use ${slot.params.algorithm === 'kmeans' ? 'K-Means' : 'Mean Shift'} settings`}</small>
+                </div>
+                {slot.dirty && slot.result && <span className="segmentation-slot-dirty">Edited · rerun to replace</span>}
+                {slotIsRunning && <span className="segmentation-slot-dirty">Running…</span>}
+              </div>
+              <div className="segmentation-slot-images">
+                {outputs.map(output => <article className="segmentation-image-card" key={output.key}>
+                  <div><b>{output.title}</b><small>{output.detail}</small></div>
+                  {output.value
+                    ? <img src={imageSrc(output.value)} alt={output.alt}/>
+                    : <div className="segmentation-result-empty">{slotIsRunning ? <><i className="spinner large"/> Calculating output…</> : 'Run segmentation to fill this slot'}</div>}
+                </article>)}
+              </div>
+            </section>
+          })}
         </div>}
       </section>
     </div>
