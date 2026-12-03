@@ -8,9 +8,10 @@ export interface ThresholdRunResponse { image_id: string; method: Method; mode: 
 export interface ThresholdParams {
   image_id: string; method: Method; mode: RunMode; init_mode: 'mean' | 'median' | 'midpoint' | 'manual'; init_value: number; tol: number; max_iter: number; bins: number; local_bins: number; n_classes: number; output: 'levels' | 'means'; cmap: 'gray' | 'viridis' | 'nipy_spectral' | 'turbo'; adaptive_method: 'mean' | 'gaussian'; window: number; overlap: number; min_std: number; C: number; sigma: number; pad_mode: 'edge' | 'reflect'
 }
+export type SegmentationAlgorithm = 'kmeans' | 'mean_shift' | 'region_growing' | 'agglomerative'
 export interface SegmentationParams {
   image_id: string
-  algorithm: 'kmeans' | 'mean_shift'
+  algorithm: SegmentationAlgorithm
   feature_mode: 'auto' | 'grayscale' | 'color'
   gray_feature_type: 'only_intensity' | 'intensity_position'
   rgb_feature_type: 'RGB' | 'LAB'
@@ -26,15 +27,27 @@ export interface SegmentationParams {
   seed_stride: number
   merge_radius_s: number | null
   merge_radius_r: number | null
+  threshold: number | null
+  connectivity: 4 | 8
+  compare: 'region_mean' | 'seed' | 'neighbor'
+  smooth_sigma: number
+  min_region_size: number
+  seeds: [number, number][]
+  n_superpixels: number
+  compactness: number
+  linkage: 'single' | 'complete' | 'average' | 'ward'
+  distance_threshold: number | null
+  adjacent_only: boolean
 }
 export interface SegmentationResponse {
   image_id: string
-  algorithm: SegmentationParams['algorithm']
+  algorithm: SegmentationAlgorithm
   width: number
   height: number
   label_map_base64: string
   reconstructed_base64: string
   cluster_count: number
+  n_regions: number
   ms: number
   meta: Record<string, unknown>
 }

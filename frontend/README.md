@@ -3,9 +3,10 @@
 React, Vite, and TypeScript interface for SegCraft thresholding and clustering
 segmentation.
 
-The Segmentation workspace exposes K-Means and Mean Shift controls. Uploaded
-images remain grayscale for thresholding, while their original color is
-available to segmentation.
+The Segmentation workspace exposes K-Means, Mean Shift, Region Growing, and
+Agglomerative controls. Uploaded images remain grayscale for thresholding, while
+their original color is available to segmentation. Region Growing supports
+click-to-add seeds on the original image; with no seeds it runs automatic mode.
 
 ## Run locally
 
