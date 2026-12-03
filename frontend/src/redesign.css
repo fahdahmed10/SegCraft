@@ -103,6 +103,10 @@ body {
     var(--canvas);
 }
 
+.app-shell img {
+  -webkit-user-drag: none;
+}
+
 button,
 input,
 select,
@@ -927,6 +931,10 @@ button:disabled {
   padding: 4px 2px 14px;
 }
 
+.canvas-heading > div:first-child {
+  min-width: 0;
+}
+
 .canvas-heading h1,
 .comparison-title h1,
 .segmentation-heading h1 {
@@ -935,6 +943,7 @@ button:disabled {
   font-weight: 780;
   letter-spacing: -.035em;
   line-height: 1.12;
+  overflow-wrap: anywhere;
 }
 
 .canvas-heading p,
@@ -1434,6 +1443,14 @@ button:disabled {
   overflow: hidden;
   border-radius: 10px;
   background: var(--image-matte);
+  cursor: ew-resize;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.split-view:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .split-view > img.split-layer {
@@ -1482,11 +1499,13 @@ button:disabled {
   width: 100%;
   height: 100%;
   opacity: 0;
+  pointer-events: none;
   cursor: ew-resize;
 }
 
 .split-label {
   position: absolute;
+  top: auto;
   bottom: 9px;
   padding: 3px 7px;
   border-radius: 5px;
@@ -1494,6 +1513,7 @@ button:disabled {
   color: #fff;
   font-family: var(--font-mono);
   font-size: 8.5px;
+  pointer-events: none;
 }
 
 .split-label.left {
@@ -1507,6 +1527,7 @@ button:disabled {
 .upload-modal {
   width: min(480px, calc(100vw - 32px));
   margin: 12vh auto;
+  padding: 20px;
   border: 1px solid var(--border);
   border-radius: 18px;
   background: var(--surface);
@@ -1518,7 +1539,7 @@ button:disabled {
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 18px 20px 12px;
+  padding: 18px 0 12px;
 }
 
 .modal-head h2 {
@@ -1574,7 +1595,7 @@ button:disabled {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 14px 20px 18px;
+  padding: 14px 0 18px;
   color: var(--subtle);
   font-size: 10px;
 }
@@ -1654,6 +1675,8 @@ button:disabled {
 
 .toast span {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .toast button {
@@ -2237,6 +2260,7 @@ tr:last-child td {
   position: fixed;
   inset: 0;
   z-index: 70;
+  overflow: hidden;
   background: rgba(3, 7, 30, .32);
   opacity: 0;
   pointer-events: none;
@@ -2249,7 +2273,7 @@ tr:last-child td {
 }
 
 .history-drawer {
-  position: fixed;
+  position: absolute;
   top: 0;
   right: 0;
   bottom: 0;
@@ -3133,7 +3157,7 @@ tr:last-child td {
 .seg-result-body .split-view {
   width: 100%;
   height: auto;
-  min-height: 320px;
+  min-height: 200px;
   max-height: 620px;
 }
 
@@ -3414,6 +3438,21 @@ tr:last-child td {
 
   .seg-add-slot {
     margin-left: 0;
+  }
+
+  .hist-range-label,
+  .hist-threshold-label {
+    display: none;
+  }
+}
+
+@media (max-width: 460px) {
+  .main-nav button {
+    padding-inline: 5px;
+  }
+
+  .main-nav button svg {
+    display: none;
   }
 }
 

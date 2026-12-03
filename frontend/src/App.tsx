@@ -199,6 +199,7 @@ export default function App() {
 
   useEffect(() => {
     setHistoryOpen(false)
+    window.scrollTo(0, 0)
   }, [view])
 
   useEffect(() => {
@@ -428,7 +429,7 @@ export default function App() {
     }
   }
 
-  return <div className="app-shell" onDragEnter={event => { if (event.dataTransfer.types.includes('Files')) setDragging(true) }} onDragOver={event => event.preventDefault()} onDragLeave={event => { if (event.currentTarget === event.target) setDragging(false) }} onDrop={event => void onDrop(event)}>
+  return <div className="app-shell" onDragStart={event => { if (event.target instanceof HTMLImageElement) event.preventDefault() }} onDragEnter={event => { if (event.dataTransfer.types.includes('Files')) setDragging(true) }} onDragOver={event => event.preventDefault()} onDragLeave={event => { if (event.currentTarget === event.target) setDragging(false) }} onDrop={event => void onDrop(event)}>
     <Header view={view} setView={setView} image={image} connected={connected} dark={dark} setDark={setDark} onUpload={() => setUploadOpen(true)} onSample={() => void loadSample()} onOpenHistory={() => setHistoryOpen(true)} historyCount={history.entries.length} historyOpen={historyOpen}/>
     {!connected && <BackendStatusBanner onReconnect={() => void loadSample()}/>}
     <div style={{ display: view === 'lab' ? 'block' : 'none' }}>
