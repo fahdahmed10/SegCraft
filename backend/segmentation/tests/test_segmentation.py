@@ -8,9 +8,11 @@ import numpy as np
 from PIL import Image
 
 from backend.main import app
+from backend.segmentation.agglomerative import agglomerative_merge
 from backend.segmentation.common import extract_features
 from backend.segmentation.kmeans import kmeans_segment
 from backend.segmentation.mean_shift import _effective_seed_stride, mean_shift
+from backend.segmentation.region_growing import region_growing_segment
 from backend.segmentation.router import SegmentationRunRequest, run_segmentation
 from backend.thresholding.image_utils import (
     decode_image_bytes,
@@ -114,6 +116,178 @@ class SegmentationTests(unittest.TestCase):
         gray, source = decode_image_bytes(stream.getvalue(), include_color=True)
         self.assertEqual(gray.shape, self.rgb.shape[:2])
         np.testing.assert_array_equal(source, self.rgb)
+
+    def test_region_growing_matches_known_grid_and_ramp_results(self) -> None:
+        grid = np.array(
+            [
+                [10, 12, 11, 50, 52],
+                [11, 13, 12, 51, 90],
+                [12, 11, 14, 49, 88],
+                [10, 12, 13, 50, 91],
+            ],
+            dtype=np.float64,
+        )
+        result = region_growing_segment(
+            grid[..., None],
+            True,
+            threshold=5,
+            seeds=[(0, 0)],
+            connectivity=4,
+            smooth_sigma=0,
+            min_region_size=0,
+        )
+        self.assertEqual(result["n_regions"], 1)
+        self.assertEqual(int(np.sum(result["labels"] == 0)), 12)
+        self.assertTrue(np.all(result["labels"][:, :3] == 0))
+        self.assertTrue(np.all(result["labels"][:, 3:] == -1))
+
+        ramp = np.array([[10, 14, 18, 22, 26, 30]], dtype=np.float64)
+        for compare, expected in (("region_mean", 2), ("neighbor", 6)):
+            with self.subTest(compare=compare):
+                grown = region_growing_segment(
+                    ramp[..., None],
+                    True,
+                    threshold=5,
+                    seeds=[(0, 0)],
+                    connectivity=4,
+                    compare=compare,
+                    smooth_sigma=0,
+                    min_region_size=0,
+                )
+                self.assertEqual(int(np.sum(grown["labels"] == 0)), expected)
+
+    def test_agglomerative_merge_matches_known_chain_costs(self) -> None:
+        values = np.array([[1.0], [2.0], [6.0], [7.0], [20.0]])
+        sizes = np.ones(5, dtype=np.float64)
+        original_values = values.copy()
+        original_sizes = sizes.copy()
+        adjacency = np.zeros((5, 5), dtype=bool)
+        for index in range(4):
+            adjacency[index, index + 1] = True
+            adjacency[index + 1, index] = True
+
+        expected_costs = {"single": 4.0, "complete": 6.0, "average": 5.0, "ward": 25.0}
+        for linkage, expected in expected_costs.items():
+            with self.subTest(linkage=linkage):
+                cluster_of, history = agglomerative_merge(
+                    values,
+                    sizes,
+                    linkage=linkage,
+                    n_clusters=2,
+                    adjacency=adjacency,
+                )
+                self.assertEqual(len(history), 3)
+                self.assertAlmostEqual(history[2][2], expected)
+                groups = {
+                    frozenset(np.flatnonzero(cluster_of == cluster).tolist())
+                    for cluster in np.unique(cluster_of)
+                }
+                self.assertEqual(
+                    groups,
+                    {frozenset({0, 1, 2, 3}), frozenset({4})},
+                )
+
+        np.testing.assert_array_equal(values, original_values)
+        np.testing.assert_array_equal(sizes, original_sizes)
+
+    def test_new_algorithms_round_trip_on_gray_and_color(self) -> None:
+        gray_id = _store_image(self.rgb[..., 0], "new-gray-test.png", self.rgb)
+        color_id = _store_image(self.rgb[..., 0], "new-color-test.png", self.rgb)
+        cases = [
+            (
+                gray_id,
+                "region_growing",
+                {
+                    "feature_mode": "grayscale",
+                    "threshold": 0.08,
+                    "connectivity": 4,
+                    "compare": "region_mean",
+                    "smooth_sigma": 0,
+                    "min_region_size": 0,
+                },
+            ),
+            (
+                gray_id,
+                "agglomerative",
+                {
+                    "feature_mode": "grayscale",
+                    "n_superpixels": 20,
+                    "compactness": 10.0,
+                    "linkage": "ward",
+                    "n_clusters": 2,
+                    "adjacent_only": True,
+                },
+            ),
+            (
+                color_id,
+                "region_growing",
+                {
+                    "feature_mode": "color",
+                    "rgb_feature_type": "LAB",
+                    "threshold": 10.0,
+                    "connectivity": 8,
+                    "compare": "region_mean",
+                    "smooth_sigma": 1.0,
+                    "min_region_size": 10,
+                },
+            ),
+            (
+                color_id,
+                "agglomerative",
+                {
+                    "feature_mode": "color",
+                    "rgb_feature_type": "LAB",
+                    "n_superpixels": 20,
+                    "compactness": 10.0,
+                    "linkage": "ward",
+                    "n_clusters": 2,
+                    "adjacent_only": True,
+                },
+            ),
+        ]
+        for image_id, algorithm, extra in cases:
+            with self.subTest(algorithm=algorithm, image_id=image_id):
+                response = run_segmentation(
+                    SegmentationRunRequest(
+                        image_id=image_id, algorithm=algorithm, **extra
+                    )
+                )
+                self.assertGreaterEqual(response["cluster_count"], 1)
+                self.assertEqual(response["n_regions"], response["cluster_count"])
+                self.assertEqual(
+                    response["meta"]["n_regions"], response["cluster_count"]
+                )
+                self.assertEqual((response["width"], response["height"]), (14, 12))
+                for key in ("label_map_base64", "reconstructed_base64"):
+                    image_data = base64.b64decode(response[key])
+                    with Image.open(io.BytesIO(image_data)) as image:
+                        self.assertEqual(image.size, (14, 12))
+
+    def test_large_new_algorithm_image_is_downscaled_and_restored(self) -> None:
+        large = np.tile(
+            np.linspace(0, 255, 900, dtype=np.uint8)[None, :], (800, 1)
+        )
+        image_id = _store_image(large, "large-new-test.png", large)
+        response = run_segmentation(
+            SegmentationRunRequest(
+                image_id=image_id,
+                algorithm="agglomerative",
+                feature_mode="grayscale",
+                n_superpixels=12,
+                compactness=10.0,
+                linkage="ward",
+                n_clusters=2,
+                adjacent_only=True,
+            )
+        )
+        self.assertEqual((response["width"], response["height"]), (900, 800))
+        self.assertLessEqual(response["meta"]["processed_width"], 384)
+        self.assertLessEqual(response["meta"]["processed_height"], 384)
+        self.assertLess(response["meta"]["resize_scale"], 1.0)
+        for key in ("label_map_base64", "reconstructed_base64"):
+            image_data = base64.b64decode(response[key])
+            with Image.open(io.BytesIO(image_data)) as image:
+                self.assertEqual(image.size, (900, 800))
 
     def test_api_route_serializes_both_segmentation_outputs(self) -> None:
         image_id = _store_image(self.rgb[..., 0], "segmentation-test.png", self.rgb)

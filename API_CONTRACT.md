@@ -239,7 +239,7 @@ All optional parameters can always be included in a flat JSON object; parameters
 
 ---
 
-## 4. Clustering Segmentation
+## 4. Clustering & Region Segmentation
 
 Segmentation uses the same cached `image_id` from `/api/thresholding/upload` or
 `/api/thresholding/sample`. Uploaded RGB pixels are retained separately from the
@@ -247,20 +247,20 @@ grayscale thresholding image. Sample images are grayscale.
 
 ### `POST /api/segmentation/run`
 
-Run one clustering algorithm on the cached source image.
+Run one segmentation algorithm on the cached source image.
 
 #### Request Body (`application/json`)
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `image_id` | `string` | required | Cached image identifier |
-| `algorithm` | `string` | required | `"kmeans"` or `"mean_shift"` |
+| `algorithm` | `string` | required | `"kmeans"`, `"mean_shift"`, `"region_growing"`, or `"agglomerative"` |
 | `feature_mode` | `string` | `"auto"` | `"auto"` detects grayscale/color; `"grayscale"` or `"color"` forces feature handling |
 | `gray_feature_type` | `string` | `"intensity_position"` | `"only_intensity"` or `"intensity_position"` |
 | `rgb_feature_type` | `string` | `"RGB"` | `"RGB"` or `"LAB"` |
 | `lambda_pos` | `number` | `0.05` | Grayscale position feature weight (`0..10`); Mean Shift uses `h_s` for spatial weighting |
 | `normalize_intensity` | `boolean` | `true` | Scale grayscale/RGB intensity features as in the notebook |
-| `n_clusters` | `integer` | `3` | K-Means cluster count (`1..64`) |
+| `n_clusters` | `integer` | `3` | K-Means/Agglomerative cluster count (`1..64`) |
 | `similarity_metric` | `string` | `"Euclidean"` | K-Means metric: `"Euclidean"`, `"Mahalanobis"`, `"Cosine"`, or `"Manhattan"` |
 | `max_iter` | `integer \| null` | `100` for K-Means, `10` for Mean Shift | Iteration limit (`1..500`); Mean Shift applies it per seed |
 | `tol` | `number \| null` | `0.0001` for K-Means, `0.001` for Mean Shift | Convergence tolerance (`0..10`) |
@@ -270,6 +270,17 @@ Run one clustering algorithm on the cached source image.
 | `seed_stride` | `integer` | `20` | Mean Shift seed spacing in pixels (`1..1024`); effective spacing is increased when needed to cap the seed grid at 4,096 |
 | `merge_radius_s` | `number \| null` | `null` | Optional spatial mode-merge radius; defaults to `0.5 * h_s` |
 | `merge_radius_r` | `number \| null` | `null` | Optional feature mode-merge radius; defaults to `0.5 * h_r` |
+| `threshold` | `number \| null` | `null` | Region-growing distance threshold; `null` resolves to `0.08` for grayscale/RGB and `10.0` for LAB |
+| `connectivity` | `integer` | `8` | Region-growing neighbourhood: `4` or `8` |
+| `compare` | `string` | `"region_mean"` | Region-growing comparison: `"region_mean"`, `"seed"`, or `"neighbor"` |
+| `smooth_sigma` | `number` | `1.0` | Region-growing Gaussian smoothing sigma (`0..20`) |
+| `min_region_size` | `integer` | `100` | Region-growing automatic-mode small-region merge size |
+| `seeds` | `array \| null` | `null` | Region-growing `(row, col)` seeds in original image pixels; `null`/empty runs automatic mode |
+| `n_superpixels` | `integer` | `300` | Agglomerative SLIC superpixel count (`8..1000`) |
+| `compactness` | `number` | `10.0` | Agglomerative SLIC compactness (`>0`) |
+| `linkage` | `string` | `"ward"` | Agglomerative linkage: `"single"`, `"complete"`, `"average"`, or `"ward"` |
+| `distance_threshold` | `number \| null` | `null` | Optional agglomerative maximum merge cost; stops early when exceeded |
+| `adjacent_only` | `boolean` | `true` | Agglomerative merges only touching superpixels, keeping regions connected |
 
 #### Response Body (`200 OK`)
 
@@ -280,8 +291,9 @@ Run one clustering algorithm on the cached source image.
   "width": 640,
   "height": 480,
   "label_map_base64": "<turbo-colormapped PNG of integer labels with outlined boundaries>",
-  "reconstructed_base64": "<base64 PNG of cluster centers or modes>",
+  "reconstructed_base64": "<base64 PNG of cluster centers, modes, or region means>",
   "cluster_count": 3,
+  "n_regions": 3,
   "ms": 24.7,
   "meta": {
     "cluster_count": 3,
@@ -293,17 +305,29 @@ Run one clustering algorithm on the cached source image.
 }
 ```
 
-`cluster_count` is the number of labels actually present (K-Means clusters or
-Mean Shift modes). `meta` includes algorithm and feature settings; Mean Shift
-also reports its seed count, requested/effective stride, bandwidths, and
-merge radii. K-Means reports its metric, iteration count, tolerance, seed, and
-centroids. Image fields are raw
-base64-encoded PNG strings. This endpoint runs a single algorithm per request;
-there is no separate cross-algorithm comparison endpoint.
+`cluster_count` is the number of labels actually present (K-Means clusters,
+Mean Shift modes, region-growing regions, or agglomerative clusters);
+`n_regions` is the same count under a region-oriented name. `meta` includes
+algorithm and feature settings; Mean Shift also reports its seed count,
+requested/effective stride, bandwidths, and merge radii. K-Means reports its
+metric, iteration count, tolerance, seed, and centroids. Region growing reports
+the resolved threshold, connectivity, comparison rule, smoothing, minimum
+region size, and seed mode; agglomerative reports superpixel/linkage settings
+and merge count. Image fields are raw base64-encoded PNG strings. This endpoint
+runs a single algorithm per request; there is no separate cross-algorithm
+comparison endpoint.
+
+Region growing and agglomerative segmentation drop any alpha channel and
+downscale the longer side to at most 384 pixels before processing, then resize
+the label map and reconstruction back to the cached image dimensions. The
+`resize_scale`, `processed_width`, and `processed_height` values in `meta`
+describe that step, and explicit seeds are scaled into processed coordinates.
+The cached original image is never modified, so it can be reprocessed.
 
 Mean Shift mode IDs are compacted after pixel assignment and ordered by
 appearance features, then spatial position. Label maps outline region
-boundaries; reconstructed images remain the unmodified cluster/mode values.
+boundaries; reconstructed images remain the unmodified cluster/mode/region
+values.
 
 **Errors**
 - `404 Not Found`: `image_id` not in cache.
