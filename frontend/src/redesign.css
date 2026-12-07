@@ -423,6 +423,12 @@ button:disabled {
   background: var(--surface);
 }
 
+/* Light theme: keep the nav buttons visually unchanged on hover. */
+:root[data-theme="light"] .main-nav button:hover:not(.disabled-nav):not(.active) {
+  color: var(--muted);
+  background: transparent;
+}
+
 .main-nav button.active {
   color: var(--nav-active-text);
   background: var(--nav-active-bg);
