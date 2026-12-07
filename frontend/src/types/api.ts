@@ -1,5 +1,6 @@
 export type Method = 'optimal' | 'otsu' | 'spectral' | 'adaptive'
 export type RunMode = 'global' | 'local' | 'both'
+export type SampleKind = 'thresholding' | 'segmentation'
 export interface ImageAsset { image_id: string; filename: string; width: number; height: number; image_base64: string; histogram: number[]; source_base64?: string | null }
 export interface GlobalRunResult { output_base64: string; ms: number | null; meta: Record<string, unknown>; diagnostics: Record<string, unknown> }
 export interface RowProfile { row: number; intensity: number[]; threshold_curves: (number | null)[][] }

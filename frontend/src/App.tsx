@@ -11,13 +11,13 @@ import { SegmentationLab } from './components/segmentation/SegmentationLab'
 import { MasterComparison } from './components/comparison/MasterComparison'
 import { ThresholdingLab } from './components/thresholding/ThresholdingLab'
 import { ApiError, api, imageSrc } from './services/api'
-import type { CompareParams, CompareResponse, ImageAsset, ThresholdParams, ThresholdRunResponse } from './types/api'
+import type { CompareParams, CompareResponse, ImageAsset, SampleKind, ThresholdParams, ThresholdRunResponse } from './types/api'
 import type { HistoryDraft, HistoryEntry, HistoryImageSnapshot } from './types/history'
 import { useSessionHistory } from './hooks/useSessionHistory'
 
 type View = 'lab' | 'comparison' | 'segmentation'
 type Toast = { id: number; message: string; type: 'success' | 'error' | 'info' }
-type ImageOrigin = { isSample: boolean; sourceFile: File | null }
+type ImageOrigin = { isSample: boolean; sourceFile: File | null; sampleKind?: SampleKind }
 
 function viewFromHash(): View {
   const hash = window.location.hash.replace(/^#/, '')
@@ -120,6 +120,7 @@ export default function App() {
       histogram: [...asset.histogram],
       isSample: origin.isSample,
       sourceFile: origin.sourceFile,
+      sampleKind: origin.sampleKind,
     }
     imageSnapshotRef.current.set(asset.image_id, snapshot)
     return snapshot
@@ -147,12 +148,13 @@ export default function App() {
     setView('lab')
   }, [abortRequests])
 
-  const loadSample = useCallback(async () => {
+  const loadSample = useCallback(async (kind: SampleKind = 'thresholding') => {
     try {
-      const asset = await api.sample()
+      const asset = await api.sample(kind)
       setConnected(true)
-      activateImage(asset, { isSample: true, sourceFile: null })
-      notify('Synthetic sample loaded')
+      activateImage(asset, { isSample: true, sourceFile: null, sampleKind: kind })
+      if (kind === 'segmentation') setView('segmentation')
+      notify(kind === 'segmentation' ? 'Koi Garden sample loaded' : 'Nocturne sample loaded')
     } catch (error) {
       setConnected(false)
       notify(error instanceof Error ? error.message : 'Could not load the synthetic sample.', 'error')
@@ -174,9 +176,9 @@ export default function App() {
         if (controller.signal.aborted) return
         setConnected(true)
         if (!imageRef.current) {
-          const sample = await api.sample(controller.signal)
+          const sample = await api.sample('thresholding', controller.signal)
           if (controller.signal.aborted) return
-          imageOriginRef.current.set(sample.image_id, { isSample: true, sourceFile: null })
+          imageOriginRef.current.set(sample.image_id, { isSample: true, sourceFile: null, sampleKind: 'thresholding' })
           imageSnapshotRef.current.delete(sample.image_id)
           imageRef.current = sample
           setImage(sample)
@@ -250,7 +252,7 @@ export default function App() {
         if (!origin || (!origin.isSample && !origin.sourceFile)) throw error
         activeAsset = origin.sourceFile
           ? await api.upload(origin.sourceFile, controller.signal)
-          : await api.sample(controller.signal)
+          : await api.sample(origin.sampleKind ?? 'thresholding', controller.signal)
         if (controller.signal.aborted || imageRef.current?.image_id !== initialImage.image_id) return
         imageOriginRef.current.set(activeAsset.image_id, origin)
         imageSnapshotRef.current.delete(activeAsset.image_id)
@@ -342,7 +344,7 @@ export default function App() {
       image_base64: fromDataUrl(entry.image.imageDataUrl),
       histogram: [...entry.image.histogram],
     }
-    const origin = { isSample: entry.image.isSample, sourceFile: entry.image.sourceFile ?? null }
+    const origin = { isSample: entry.image.isSample, sourceFile: entry.image.sourceFile ?? null, sampleKind: entry.image.sampleKind }
     imageOriginRef.current.set(restoredImage.image_id, origin)
     imageSnapshotRef.current.set(restoredImage.image_id, entry.image)
     imageRef.current = restoredImage
@@ -433,7 +435,7 @@ export default function App() {
 
   return <div className="app-shell" onDragStart={event => { if (event.target instanceof HTMLImageElement) event.preventDefault() }} onDragEnter={event => { if (event.dataTransfer.types.includes('Files')) setDragging(true) }} onDragOver={event => event.preventDefault()} onDragLeave={event => { if (event.currentTarget === event.target) setDragging(false) }} onDrop={event => void onDrop(event)}>
     {showSplash && <SplashScreen onDone={() => setShowSplash(false)}/>}
-    <Header view={view} setView={setView} image={image} connected={connected} dark={dark} setDark={setDark} onUpload={() => setUploadOpen(true)} onSample={() => void loadSample()} onOpenHistory={() => setHistoryOpen(true)} historyCount={history.entries.length} historyOpen={historyOpen}/>
+    <Header view={view} setView={setView} image={image} connected={connected} dark={dark} setDark={setDark} onUpload={() => setUploadOpen(true)} onSample={kind => void loadSample(kind)} onOpenHistory={() => setHistoryOpen(true)} historyCount={history.entries.length} historyOpen={historyOpen}/>
     {!connected && <BackendStatusBanner onReconnect={() => void loadSample()}/>}
     <div style={{ display: view === 'lab' ? 'block' : 'none' }}>
       <ThresholdingLab image={image} result={runResult} running={thresholdRunning} onRun={runThreshold} params={thresholdParams} onParamsChange={setThresholdParams} restoreToken={restoreToken} canSaveSnapshot={canSaveThreshold} onSaveSnapshot={() => saveCurrentSnapshot('thresholding')}/>

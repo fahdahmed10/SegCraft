@@ -1,4 +1,4 @@
-"""Image encoding/decoding, synthetic sample generation, colormap rendering, and histogram helpers."""
+"""Image encoding/decoding, colormap rendering, and histogram helpers."""
 from __future__ import annotations
 
 import base64
@@ -11,23 +11,14 @@ import numpy as np
 from PIL import Image, ImageOps
 
 from .common import to_gray_uint8
+from .samples import make_thresholding_sample
 
 SUPPORTED_COLORMAPS = ("gray", "viridis", "nipy_spectral", "turbo", "magma", "Reds")
 
 
 def make_test_image(h: int = 480, w: int = 640, seed: int = 7) -> np.ndarray:
-    """Synthetic image: uneven illumination + objects at several gray levels + thin bars + noise."""
-    rng = np.random.default_rng(seed)
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    img = 40 + 90 * (xx / w)                                           # illumination ramp (stresses global methods)
-    for cx, cy, rad, add in [(120, 130, 70, 70), (330, 110, 55, 45), (520, 160, 80, 70),
-                             (200, 340, 85, 45), (450, 350, 60, 75), (580, 420, 40, 40)]:
-        img[(xx - cx) ** 2 + (yy - cy) ** 2 < rad ** 2] += add         # discs at different contrast
-    for k in range(8):                                                 # thin bars (stress local methods)
-        x0 = 40 + k * 70
-        img[420:450, x0:x0 + 14] += 60
-    img += rng.normal(0, 5, (h, w)).astype(np.float32)
-    return np.clip(img, 0, 255).astype(np.uint8)
+    """Backward-compatible alias for the curated grayscale thresholding sample."""
+    return make_thresholding_sample(h=h, w=w, seed=seed)
 
 
 @overload

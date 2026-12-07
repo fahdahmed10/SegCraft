@@ -3,6 +3,7 @@ import type {
   CompareResponse,
   Method,
   RunMode,
+  SampleKind,
   ThresholdParams,
   ThresholdRunResponse,
 } from './api'
@@ -20,6 +21,7 @@ export interface HistoryImageSnapshot {
   histogram: number[]
   isSample: boolean
   sourceFile?: File | null
+  sampleKind?: SampleKind
 }
 
 interface HistoryEntryBase {

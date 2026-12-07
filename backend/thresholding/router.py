@@ -18,13 +18,13 @@ from .image_utils import (
     compute_histogram,
     decode_image_bytes,
     encode_png_base64,
-    make_test_image,
     render_colormap_base64,
     sanitize_meta,
     to_json_safe,
 )
 from .adaptive import adaptive_threshold_global, adaptive_threshold_local
 from .dispatcher import threshold_image
+from .samples import make_sample
 
 router = APIRouter(prefix="/api/thresholding", tags=["thresholding"])
 
@@ -344,12 +344,13 @@ async def upload_image(file: UploadFile = File(...)) -> Dict[str, Any]:
 
 
 @router.get("/sample", response_model=ImageResponse)
-def get_sample_image() -> Dict[str, Any]:
-    """Generate the synthetic benchmark image via make_test_image(), cache it, and return metadata."""
-    img = make_test_image()
-    filename = "synthetic_test_image.png"
-    image_id = _store_image(img, filename)
-    return _image_payload(image_id, filename, img)
+def get_sample_image(
+    kind: Literal["thresholding", "segmentation"] = "thresholding",
+) -> Dict[str, Any]:
+    """Generate a curated synthetic sample, cache it, and return metadata."""
+    img, source_img, filename = make_sample(kind)
+    image_id = _store_image(img, filename, source_img)
+    return _image_payload(image_id, filename, img, source_img)
 
 
 @router.post("/run", response_model=ThresholdRunResponse)
