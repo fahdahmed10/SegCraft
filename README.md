@@ -31,7 +31,7 @@ The project is designed for exploration: change parameters, compare global and l
 - **Four segmentation algorithms** — K-Means, Mean Shift, Region Growing, and Agglomerative segmentation with SLIC superpixels.
 - **Multi-slot segmentation workspace** — keep several parameter sets and results open at once, with label-map, reconstruction, and split-compare views.
 - **Manual Region Growing seeds** — click directly on the source image to place seeds, or let the backend choose them automatically.
-- **Image input workflow** — upload a file or load the built-in synthetic sample; images are cached in memory for fast parameter iteration.
+- **Curated synthetic samples** — load **Nocturne**, a grayscale study for thresholding, or **Koi Garden**, a color study for segmentation; images are cached in memory for fast parameter iteration.
 - **Session history** — restore thresholding and comparison snapshots, pin favorites, filter entries, and clear unpinned work.
 - **Light-first UI with a dark theme** — a deliberate palette, responsive layouts, and a launch intro with a skip control and reduced-motion fallback.
 - **From-scratch core** — OpenCV and scikit-image are used for reference benchmarks and image preprocessing, not as replacements for the core algorithms.
@@ -58,7 +58,7 @@ The project is designed for exploration: change parameters, compare global and l
 
 ## Feature tour
 
-All screenshots below were captured from the running application using the built-in synthetic test image.
+All screenshots below were captured from the running application using the curated **Nocturne** and **Koi Garden** synthetic samples.
 
 ### 1. Thresholding Lab
 
@@ -143,12 +143,16 @@ Shared capabilities:
 <p align="center">
   <img src="screenshots/09-upload-modal.png" alt="Image upload modal with drag-and-drop area" width="100%">
 </p>
+<p align="center">
+  <img src="screenshots/12-sample-menu.png" alt="Sample menu with Nocturne and Koi Garden studies" width="100%">
+</p>
 
 - Upload PNG, JPG/JPEG, BMP, TIF/TIFF, or WebP files up to 20 MB.
-- Load the generated synthetic test image at any time with **Sample**.
-- Uploaded images are cached in memory under a UUID, so changing parameters does not require re-uploading the file.
-- The backend keeps an oriented RGB source for segmentation while thresholding uses the 8-bit grayscale version.
-- The image cache is an in-memory LRU capped at 64 images.
+- Open the **Sample** menu at any time to load one of two procedural studies:
+  - **Nocturne** — a grayscale nocturne with a moon, layered mountains, water reflections, a lantern boat, and fine reeds. The wide intensity range and thin details stress both global and local thresholding.
+  - **Koi Garden** — a color study with koi, lily pads, ripples, and water-lily flowers. Its overlapping teal, green, orange, cream, and pink regions give clustering and region-growing algorithms distinct segments to discover.
+- Uploaded images and Koi Garden retain an oriented RGB source for segmentation; thresholding uses the 8-bit grayscale version.
+- Images are cached in memory under a UUID, so changing parameters does not require re-uploading the file. The cache is an in-memory LRU capped at 64 images.
 
 ### 5. Session history
 
@@ -269,7 +273,7 @@ The production bundle is written to `frontend/dist/`.
 | --- | --- | --- |
 | `GET` | `/health` | Readiness probe for the backend connection indicator. |
 | `POST` | `/api/thresholding/upload` | Upload an image and cache its grayscale and original RGB representations. |
-| `GET` | `/api/thresholding/sample` | Generate and cache the synthetic test image. |
+| `GET` | `/api/thresholding/sample?kind=thresholding` or `?kind=segmentation` | Generate and cache a curated synthetic sample. |
 | `POST` | `/api/thresholding/run` | Run global, local, or both thresholding modes for any method. |
 | `POST` | `/api/thresholding/compare` | Run the custom-versus-library benchmark suite. |
 | `POST` | `/api/segmentation/run` | Run K-Means, Mean Shift, Region Growing, or Agglomerative segmentation. |
@@ -282,7 +286,7 @@ Every image field in a JSON response is a raw base64 PNG string without a `data:
 SegCraft/
 ├── backend/
 │   ├── main.py                  # FastAPI app, CORS, router registration, health check
-│   ├── thresholding/            # Thresholding router, algorithms, tiling, comparison engine
+│   ├── thresholding/            # Thresholding router, algorithms, tiling, curated samples, comparison
 │   └── segmentation/            # Segmentation router, dispatcher, features, algorithms, tests
 ├── frontend/
 │   ├── public/                  # Favicon and transparent logo mark

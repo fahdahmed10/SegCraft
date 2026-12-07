@@ -29,7 +29,7 @@ Health check:
 
 ## 1. Image Loading & Caching
 
-Uploaded or sample images are converted to 8-bit grayscale (`HxW uint8`) and cached in memory under a UUID `image_id` (LRU capacity: 64 images), so slider updates do not re-upload the image. Uploaded images also retain their oriented 8-bit RGB source for the segmentation API; thresholding continues to use grayscale.
+Uploaded or sample images are converted to 8-bit grayscale (`HxW uint8`) and cached in memory under a UUID `image_id` (LRU capacity: 64 images), so slider updates do not re-upload the image. Uploaded images and the color sample also retain their oriented 8-bit RGB source for the segmentation API; thresholding continues to use grayscale.
 
 ### 1.1 `POST /api/thresholding/upload`
 
@@ -59,23 +59,43 @@ Upload an image file (`multipart/form-data`).
 
 ### 1.2 `GET /api/thresholding/sample`
 
-Generate the notebook's synthetic 640x480 test image (`make_test_image()`), cache it, and return the same payload as `/upload`.
+Generate one of the curated procedural 640x480 samples (`backend/thresholding/samples.py`), cache it, and return the same payload as `/upload`.
 
-**Request**
-- No parameters.
+**Query parameters**
 
-**Response (`200 OK`)**
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `kind` | `string` | `"thresholding"` | `"thresholding"` returns **Nocturne**, a grayscale study. `"segmentation"` returns **Koi Garden**, a color study with an additional RGB source. |
+
+**Response (`200 OK`) — `kind=thresholding`**
 ```json
 {
   "image_id": "550e8400-e29b-41d4-a716-446655440000",
-  "filename": "synthetic_test_image.png",
+  "filename": "sample_nocturne.png",
   "width": 640,
   "height": 480,
   "image_base64": "<base64 PNG>",
-  "histogram": [0, 0, 0, "... 256 integer counts total ..."],
-  "source_base64": null
+  "histogram": [0, 0, 0, "... 256 integer counts total ..."]
 }
 ```
+
+`source_base64` is omitted for Nocturne because the grayscale image is the only representation.
+
+**Response (`200 OK`) — `kind=segmentation`**
+```json
+{
+  "image_id": "550e8400-e29b-41d4-a716-446655440000",
+  "filename": "sample_koi_garden.png",
+  "width": 640,
+  "height": 480,
+  "image_base64": "<base64 grayscale PNG>",
+  "histogram": [0, 0, 0, "... 256 integer counts total ..."],
+  "source_base64": "<base64 RGB PNG>"
+}
+```
+
+**Errors**
+- `422 Unprocessable Entity`: `kind` is not `thresholding` or `segmentation`.
 
 ---
 

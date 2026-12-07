@@ -108,7 +108,7 @@ SegCraft has three layers.
 
 ### Frontend responsibilities
 
-- Upload images or fetch the synthetic sample.
+- Upload images or fetch one of the curated synthetic samples.
 - Hold parameter state.
 - Debounce and issue requests.
 - Cancel stale requests with `AbortController`.
@@ -138,10 +138,10 @@ This keeps the API stateless and simple, at the cost of larger JSON payloads.
 await api.health(controller.signal)
 ```
 
-If the backend is reachable, the frontend marks itself connected and, if no image is loaded yet, requests the synthetic sample:
+If the backend is reachable, the frontend marks itself connected and, if no image is loaded yet, requests the default thresholding sample:
 
 ```ts
-const sample = await api.sample(controller.signal)
+const sample = await api.sample('thresholding', controller.signal)
 ```
 
 If the backend is unreachable, `BackendStatusBanner` is shown.
@@ -167,12 +167,15 @@ multipart/form-data file   ─────►  decode_image_bytes()
 Sample:
 
 ```text
-GET /api/thresholding/sample ───► make_test_image()
-                                  _store_image()
+GET /api/thresholding/sample?kind=thresholding|segmentation
+                                  ───►  make_sample(kind)
+                                        make_thresholding_sample()  # Nocturne, grayscale
+                                        make_segmentation_sample()  # Koi Garden, RGB + gray
+                                        _store_image()
                            ◄─────  same response shape
 ```
 
-The sample image is grayscale, so `source_base64` is omitted.
+Nocturne is grayscale, so `source_base64` is omitted. Koi Garden returns a grayscale thresholding image plus an RGB source for segmentation.
 
 ### 2.3 Thresholding run
 
@@ -239,11 +242,11 @@ Each entry stores:
 
 1. the grayscale image used by thresholding,
 2. the original filename,
-3. the source image used by segmentation (RGB for uploads, grayscale for the sample).
+3. the source image used by segmentation (RGB for uploads and Koi Garden, grayscale for Nocturne).
 
 `_store_image()` inserts a new UUID and evicts the least-recently-used entry when the cache exceeds 64. `_get_image()` and `get_cached_source_image()` move an entry to the end and raise HTTP 404 if it is missing.
 
-This cache is per-process and in memory. Restarting the backend clears it. If the frontend receives a 404 during a threshold run, `App.tsx` attempts to re-upload the original file or reload the sample, then retries once.
+This cache is per-process and in memory. Restarting the backend clears it. If the frontend receives a 404 during a threshold run, `App.tsx` attempts to re-upload the original file or reload the same sample kind, then retries once.
 
 ---
 
@@ -280,7 +283,7 @@ FastAPI automatically exposes interactive documentation at `/docs` and the OpenA
 |---|---|---|---|---|
 | `GET` | `/health` | none | `{"status": "ok"}` | Readiness probe |
 | `POST` | `/api/thresholding/upload` | `multipart/form-data` with `file` | `ImageResponse` | Decode, cache, return grayscale + source |
-| `GET` | `/api/thresholding/sample` | none | `ImageResponse` | Generate and cache synthetic test image |
+| `GET` | `/api/thresholding/sample?kind=thresholding` or `?kind=segmentation` | none | `ImageResponse` | Generate and cache a curated sample |
 | `POST` | `/api/thresholding/run` | `ThresholdRunRequest` | `ThresholdRunResponse` | Run global/local/both thresholding |
 | `POST` | `/api/thresholding/compare` | `CompareRequest` | `CompareResponse` | Run global/local and library benchmark |
 | `POST` | `/api/segmentation/run` | `SegmentationRunRequest` | `SegmentationRunResponse` | Run one segmentation algorithm |
@@ -300,7 +303,7 @@ class ImageResponse(BaseModel):
     source_base64: Optional[str] = None
 ```
 
-`image_base64` is always the grayscale PNG. `source_base64` is the oriented RGB PNG for uploads and is omitted for the synthetic sample.
+`image_base64` is always the grayscale PNG. `source_base64` is the oriented RGB PNG for uploads and Koi Garden, and is omitted for Nocturne.
 
 ### 3.4 `POST /api/thresholding/upload`
 
@@ -313,9 +316,11 @@ class ImageResponse(BaseModel):
 
 ### 3.5 `GET /api/thresholding/sample`
 
-- Calls `make_test_image()` with defaults `h=480`, `w=640`, `seed=7`.
-- Caches the grayscale image.
-- Returns the same payload shape as upload.
+- Accepts `kind=thresholding` (default) or `kind=segmentation`.
+- Calls `make_sample(kind)` with defaults `h=480`, `w=640`.
+- `thresholding` → **Nocturne**, a grayscale study saved as `sample_nocturne.png`.
+- `segmentation` → **Koi Garden**, an RGB study saved as `sample_koi_garden.png`; its grayscale conversion is cached for thresholding and the RGB array is retained as the segmentation source.
+- Caches the image and returns the same payload shape as upload.
 
 ### 3.6 `POST /api/thresholding/run`
 
@@ -584,16 +589,30 @@ These are used by the frontend charts and by Adaptive diagnostics.
 
 `sanitize_meta(meta)` removes the raw `diagnostics` dictionary and converts the rest to JSON-safe values. The router separately builds the diagnostics it wants to expose.
 
-### 4.7 Synthetic test image
+### 4.7 Curated synthetic samples
 
-`make_test_image(h=480, w=640, seed=7)` creates:
+`backend/thresholding/samples.py` generates two deterministic 640×480 studies. Both are procedural, so they need no external image assets, and both use seeded NumPy/Pillow drawing so every request is reproducible.
 
-- a horizontal illumination ramp `40 + 90 * x / w`,
-- six discs with different radii and contrast,
-- eight thin bars near the bottom,
-- Gaussian noise with `sigma=5`.
+**Nocturne (`make_thresholding_sample`)** is a grayscale composition built around:
 
-The image is clipped to `[0, 255]` and returned as `uint8`. It is designed to stress global methods with uneven illumination and local methods with thin structures.
+- a vertical sky gradient and a broad moon glow,
+- seeded stars, soft cloud veils, and a bright moon disc with craters,
+- three layered mountain ridges with rim light and texture,
+- a water surface with a moon reflection, horizontal ripples, and bright dashes,
+- a distant lantern boat, birds, and fine foreground reeds,
+- Gaussian film grain and a vignette.
+
+The wide intensity range, uneven illumination, and thin reeds stress global thresholding; the water ripples, clouds, and grass blades stress local thresholding.
+
+**Koi Garden (`make_segmentation_sample`)** is an RGB composition built from:
+
+- a deep teal water gradient with sunlight and low-opacity ripple arcs,
+- overlapping lily pads with shadows, slits, veins, and highlights,
+- three koi with clipped body markings, translucent fins, flowing tails, and eyes,
+- cream, blush, and gold water-lily flowers,
+- edge reeds, loose leaves, bubbles, film grain, and a vignette.
+
+Its teal, green, orange, cream, and pink regions give K-Means, Mean Shift, Region Growing, and Agglomerative clustering distinct segments to discover. `make_sample(kind)` returns the grayscale image, an optional RGB source, and the display filename; `make_test_image()` remains as a backward-compatible alias for Nocturne.
 
 ---
 
@@ -2114,7 +2133,7 @@ The hash drives `viewFromHash()`, and `window.history.replaceState` updates it w
 4. Call `api.run(params, signal)`.
 5. If the backend returns 404:
    - if the image came from a file, re-upload it,
-   - if it was the sample, reload the sample,
+   - if it was a sample, reload the same sample kind,
    - retry once with the new `image_id`.
 6. If the request was aborted or the image changed, ignore the result.
 7. Save the result.
@@ -2198,7 +2217,7 @@ Exports:
 
 ```ts
 api.health()
-api.sample()
+api.sample(kind)
 api.upload(file)
 api.run(params)
 api.compare(params)
@@ -2210,7 +2229,7 @@ imageSrc(base64)
 
 TypeScript mirrors of the backend Pydantic models:
 
-- `Method`, `RunMode`
+- `Method`, `RunMode`, `SampleKind`
 - `ImageAsset`
 - `ThresholdParams`, `ThresholdRunResponse`
 - `SegmentationAlgorithm`, `SegmentationParams`, `SegmentationResponse`
@@ -2229,7 +2248,7 @@ Contains:
 
 ### 17.13 Layout components
 
-- `Header.tsx`: brand/logo, navigation, upload/sample buttons, theme toggle, history button.
+- `Header.tsx`: brand/logo, navigation, upload button, curated-sample menu, theme toggle, history button.
 - `ImageUploaderModal.tsx`: upload dialog.
 - `HistoryDrawer.tsx`: session history list, pin/delete/restore.
 - `BackendStatusBanner.tsx`: shown when the backend is unreachable.
@@ -2366,7 +2385,7 @@ Then I checked where each helper went in the backend.
 | `_hist_std` | `common.py` | Ported and used |
 | `_tile_setup` | `common.py` | Ported and used |
 | `_local_meta` | `common.py` | Ported and used |
-| `make_test_image` | `image_utils.py` | Ported and used |
+| `make_test_image` | `samples.py` / `image_utils.py` | Replaced by curated Nocturne sample; alias retained |
 | `load_gray_image` | Notebook only | Not imported |
 | `time_call` | `comparison.py` | Ported and used |
 | `plot_histogram` | Frontend chart | Replaced |
@@ -2754,7 +2773,8 @@ The thresholding lab auto-runs on parameter changes with a debounce. This is con
 | `backend/thresholding/spectral.py` | Multi-level Otsu global/local |
 | `backend/thresholding/adaptive.py` | Adaptive mean/Gaussian global/local |
 | `backend/thresholding/dispatcher.py` | Method/mode dispatch with signature filtering |
-| `backend/thresholding/image_utils.py` | Decode/encode, colormaps, histogram/CDF, sample image, JSON safety |
+| `backend/thresholding/image_utils.py` | Decode/encode, colormaps, histogram/CDF, JSON safety |
+| `backend/thresholding/samples.py` | Procedural Nocturne and Koi Garden sample generators |
 | `backend/thresholding/comparison.py` | OpenCV/skimage benchmark engine |
 | `backend/thresholding/router.py` | Thresholding endpoints, image cache, response models |
 | `backend/thresholding/thresholding_core.py` | Backward-compatible re-exports |
